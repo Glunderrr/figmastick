@@ -1,0 +1,11 @@
+{
+  "name": "figmastick",
+  "owner": { "name": "Glunderrr" },
+  "plugins": [
+    {
+      "name": "figmastick",
+      "source": "./",
+      "description": "Claude <-> Figma Desktop bridge: MCP tools + skill for building and editing Figma files with Plugin API code."
+    }
+  ]
+}

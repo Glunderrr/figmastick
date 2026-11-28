@@ -1,0 +1,9 @@
+# runtime state lives in ~/.figmastick; these are leftovers from older versions
+out/
+server.log
+.token
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+.DS_Store

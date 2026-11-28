@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""figma — drive an open Figma file from the terminal (CLI twin of mcp_server.py).
+
+Commands:
+  figma status                      server + plugin connection, open file/page
+  figma run FILE.js                 run JS (async body; `figma`, `h` in scope); prints JSON
+  figma run -e 'return h.tree()'    same, inline code
+  figma run -                       same, code from stdin
+  figma tree [NODE_ID] [-d N]       layer tree (current page by default)
+  figma shot [NODE_ID] [-s SCALE] [-o out.png]   export a node (or the selection) as PNG
+  figma export [NODE_ID] -f png|jpg|svg|pdf [-s SCALE] [-o FILE]
+  figma serve                       run the server in the foreground (auto-started otherwise)
+  figma stop                        stop the background server
+  figma plugin                      print the manifest path to import into Figma Desktop
+
+`export` files land in ~/.figmastick/out (kept). `shot` and blobs from `run` go to
+~/.figmastick/shots and are deleted when the plugin window closes, unless -o is given.
+Exit codes: 0 ok, 1 script error, 2 plugin not connected, 3 timeout, 4 usage/server.
+Zero dependencies: Python stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import figmastick as fb  # noqa: E402
+
+EXIT = {"script": 1, "not_connected": 2, "paused": 2, "timeout": 3, "server": 4}
+
+
+def run_code(code: str, timeout: float, out: Path | None = None, label: str | None = None,
+             dest: Path = fb.SHOTS_DIR) -> int:
+    try:
+        res = fb.run(code, timeout, label)
+    except fb.BridgeError as e:
+        for line in e.logs:
+            print("log:", line, file=sys.stderr)
+        print(str(e), file=sys.stderr)
+        return EXIT[e.kind]
+    for line in res["logs"]:
+        print("log:", line, file=sys.stderr)
+    value, _ = fb.materialize(res["value"], out, dest=dest)
+    print(json.dumps(value, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="figma", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("serve")
+    sub.add_parser("stop")
+    sub.add_parser("status")
+    sub.add_parser("plugin")
+    r = sub.add_parser("run")
+    r.add_argument("file", nargs="?")
+    r.add_argument("-e", "--eval")
+    r.add_argument("-t", "--timeout", type=float, default=120)
+    r.add_argument("-o", "--out", type=Path, help="path for a single exported file")
+    r.add_argument("-l", "--label", help="what this does, shown in the plugin window")
+    t = sub.add_parser("tree")
+    t.add_argument("node", nargs="?")
+    t.add_argument("-d", "--depth", type=int, default=3)
+    s = sub.add_parser("shot")
+    s.add_argument("node", nargs="?")
+    s.add_argument("-s", "--scale", type=float, default=1)
+    s.add_argument("-o", "--out", type=Path)
+    x = sub.add_parser("export")
+    x.add_argument("node", nargs="?")
+    x.add_argument("-f", "--format", default="png", choices=["png", "jpg", "svg", "pdf"])
+    x.add_argument("-s", "--scale", type=float, default=1)
+    x.add_argument("-o", "--out", type=Path)
+    a = ap.parse_args()
+
+    try:
+        if a.cmd == "serve":
+            return fb.serve()
+        if a.cmd == "plugin":
+            return print(fb.ROOT / "plugin" / "manifest.json")
+        if a.cmd == "stop":
+            return print("stopped" if fb.stop_server() else "not running")
+        if a.cmd == "status":
+            return print(json.dumps(fb.status(), ensure_ascii=False, indent=2))
+    except fb.BridgeError as e:
+        print(str(e), file=sys.stderr)
+        return EXIT[e.kind]
+    if a.cmd == "run":
+        if a.eval is not None:
+            code = a.eval
+        elif a.file == "-":
+            code = sys.stdin.read()
+        elif a.file:
+            code = Path(a.file).read_text()
+        else:
+            ap.error("run needs FILE, - or -e CODE")
+        label = a.label or (f"Run {Path(a.file).name}" if a.file and a.file != "-" else None)
+        return run_code(code, a.timeout, a.out, label)
+    if a.cmd == "tree":
+        return run_code(fb.js_tree(a.node, a.depth), 60, label="Reading layers")
+    if a.cmd == "shot":
+        return run_code(fb.js_export(a.node, "PNG", a.scale), 120, a.out, label="Taking a screenshot")
+    if a.cmd == "export":
+        return run_code(fb.js_export(a.node, a.format, a.scale), 120, a.out,
+                        label=f"Exporting {a.format.upper()}", dest=fb.OUT_DIR)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

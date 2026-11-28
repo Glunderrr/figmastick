@@ -1,0 +1,23 @@
+{
+  "name": "figmastick",
+  "version": "0.2.0",
+  "description": "Let Claude build and edit the Figma file you have open: runs Plugin API JavaScript through a local bridge, then screenshots the result to check its own work. Zero dependencies.",
+  "author": {
+    "name": "Glunderrr"
+  },
+  "license": "MIT",
+  "keywords": [
+    "figma",
+    "design",
+    "mcp",
+    "plugin-api"
+  ],
+  "mcpServers": {
+    "figmastick": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp_server.py"
+      ]
+    }
+  }
+}

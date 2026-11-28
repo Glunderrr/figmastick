@@ -1,0 +1,245 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: var(--figma-color-bg, #ffffff);
+    --bg2: var(--figma-color-bg-secondary, #f5f5f5);
+    --hover: var(--figma-color-bg-hover, #f0f0f0);
+    --text: var(--figma-color-text, #1e1e1e);
+    --text2: var(--figma-color-text-secondary, #6b6b6b);
+    --text3: var(--figma-color-text-tertiary, #9a9a9a);
+    --border: var(--figma-color-border, #e6e6e6);
+    --brand: var(--figma-color-bg-brand, #0d99ff);
+    --onbrand: var(--figma-color-text-onbrand, #ffffff);
+    --ok: var(--figma-color-text-success, #14ae5c);
+    --okbg: var(--figma-color-bg-success-tertiary, #e5f6ec);
+    --bad: var(--figma-color-text-danger, #e03e1a);
+    --badbg: var(--figma-color-bg-danger-tertiary, #fdebe7);
+    --warn: var(--figma-color-text-warning, #b86200);
+    --warnbg: var(--figma-color-bg-warning-tertiary, #fff1db);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 11px/16px Inter, -apple-system, system-ui, sans-serif; color: var(--text); background: var(--bg);
+    display: flex; flex-direction: column;
+  }
+  button { font: inherit; cursor: pointer; }
+
+  /* status card */
+  .status { padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px 0 7px;
+    border-radius: 11px; font-weight: 600; background: var(--bg2); color: var(--text2);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text3); flex: none; }
+  .pill.idle { background: var(--okbg); color: var(--ok); } .pill.idle .dot { background: var(--ok); }
+  .pill.working { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+  .pill.working .dot { background: var(--brand); animation: pulse 1s ease-in-out infinite; }
+  .pill.paused { background: var(--warnbg); color: var(--warn); } .pill.paused .dot { background: var(--warn); }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .spacer { flex: 1; }
+  .btn {
+    height: 24px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-weight: 500;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--onbrand); }
+  .btn[hidden] { display: none; }
+  .headline { margin-top: 10px; font-size: 13px; line-height: 18px; font-weight: 600; }
+  .sub { margin-top: 2px; color: var(--text2); }
+  .file { color: var(--text); font-weight: 500; }
+
+  /* activity */
+  .section { padding: 10px 16px 4px; font-weight: 600; color: var(--text2); display: flex; }
+  .section .count { margin-left: auto; font-weight: 400; color: var(--text3); }
+  #list { flex: 1; overflow: auto; padding: 0 8px 8px; }
+  .item { display: flex; gap: 10px; padding: 8px; border-radius: 6px; }
+  .item:hover { background: var(--hover); }
+  .icon { width: 16px; height: 16px; flex: none; margin-top: 0; }
+  .body { flex: 1; min-width: 0; }
+  .label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .meta { color: var(--text2); display: flex; gap: 6px; flex-wrap: wrap; }
+  .meta .t { color: var(--text3); }
+  .err { color: var(--bad); margin-top: 2px; word-break: break-word; }
+  .item.quiet .label { font-weight: 400; color: var(--text2); }
+  .show { align-self: center; height: 22px; padding: 0 8px; border: 0; border-radius: 5px;
+          background: transparent; color: var(--brand); font-weight: 500; }
+  .show:hover { background: color-mix(in srgb, var(--brand) 12%, transparent); }
+  .spin { animation: spin .9s linear infinite; transform-origin: 50% 50%; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .empty { margin: 24px 16px; color: var(--text2); text-align: center; line-height: 18px; }
+  .empty b { display: block; color: var(--text); font-size: 12px; margin-bottom: 4px; }
+
+  footer {
+    border-top: 1px solid var(--border); padding: 8px 16px; color: var(--text2);
+    display: flex; align-items: center; gap: 6px;
+  }
+  kbd { font: inherit; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg2); }
+</style>
+
+<div class="status">
+  <div class="row">
+    <span id="pill" class="pill"><span class="dot"></span><span id="pillText">Connecting</span></span>
+    <span class="spacer"></span>
+    <button id="pause" class="btn" hidden>Pause</button>
+    <button id="resume" class="btn primary" hidden>Resume</button>
+  </div>
+  <div id="headline" class="headline">Looking for Claude…</div>
+  <div id="sub" class="sub"></div>
+</div>
+
+<div class="section">Activity <span id="count" class="count"></span></div>
+<div id="list"></div>
+
+<footer>Every step Claude takes is one undo: <kbd>⌘Z</kbd></footer>
+
+<script>
+// UI iframe = the only part of a plugin allowed to do network I/O.
+// It polls the local bridge server for jobs, hands them to code.js, posts results back,
+// and shows the designer what Claude is doing in plain language.
+const BASE = 'http://localhost:3055';
+const $ = (id) => document.getElementById(id);
+let fileInfo = {};
+let online = false;
+let paused = false;
+let current = null;           // { id, label, t0 }
+const items = [];             // newest first
+
+const ICON = {
+  ok: '<svg class="icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--okbg)"/><path d="M5 8.2l2 2 4-4.4" fill="none" stroke="var(--ok)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  bad: '<svg class="icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--badbg)"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="var(--bad)" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  look: '<svg class="icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--bg2)"/><circle cx="8" cy="8" r="2" fill="var(--text3)"/></svg>',
+  work: '<svg class="icon spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--brand)" stroke-width="2" stroke-linecap="round"/></svg>',
+};
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function clock(t) { return new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+function secs(ms) { return ms == null ? '' : ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'; }
+function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+
+function renderStatus() {
+  const pill = $('pill');
+  let cls, text, head, sub;
+  const file = fileInfo.name ? '<span class="file">' + esc(fileInfo.name) + '</span>' : 'this file';
+  const page = fileInfo.page ? ' · page ' + esc(fileInfo.page) : '';
+  if (!online) {
+    cls = ''; text = 'Waiting';
+    head = 'Waiting for Claude';
+    sub = 'Ask Claude to work in Figma. This window connects by itself, just keep it open.';
+  } else if (paused) {
+    cls = 'paused'; text = 'Paused';
+    head = "Claude can't make changes";
+    sub = 'Press Resume when you want Claude to continue in ' + file + '.';
+  } else if (current) {
+    cls = 'working'; text = 'Working';
+    head = esc(current.label);
+    sub = 'Claude is working in ' + file + page;
+  } else {
+    cls = 'idle'; text = 'Connected';
+    head = 'Claude can edit ' + file;
+    sub = 'Changes appear live' + page + '. Keep this window open while you work together.';
+  }
+  pill.className = 'pill ' + cls;
+  $('pillText').textContent = text;
+  $('headline').innerHTML = head;
+  $('sub').innerHTML = sub;
+  $('pause').hidden = !online || paused;
+  $('resume').hidden = !online || !paused;
+}
+
+function renderList() {
+  const list = $('list');
+  const rows = [];
+  if (current) {
+    rows.push('<div class="item">' + ICON.work + '<div class="body"><div class="label">' + esc(current.label) +
+      '</div><div class="meta"><span>In progress…</span></div></div></div>');
+  }
+  for (const it of items) {
+    const c = it.changes || {};
+    const parts = [];
+    if (c.created) parts.push(plural(c.created, 'layer') + ' added');
+    if (c.edited) parts.push(plural(c.edited, 'layer') + ' changed');
+    if (c.deleted) parts.push(plural(c.deleted, 'layer') + ' removed');
+    const changed = parts.length > 0;
+    const icon = !it.ok ? ICON.bad : changed ? ICON.ok : ICON.look;
+    const meta = (it.ok ? (changed ? parts.join(' · ') : 'No changes to the file') : "Didn't work, Claude sees the error")
+      + ' <span class="t">' + clock(it.t) + (it.ms != null ? ' · ' + secs(it.ms) : '') + '</span>';
+    const err = it.ok ? '' : '<div class="err">' + esc(it.error) + '</div>';
+    const show = it.ok && c.focus && c.focus.length && (c.created || c.edited)
+      ? '<button class="show" data-i="' + it.n + '">Show</button>' : '';
+    rows.push('<div class="item' + (it.ok && !changed ? ' quiet' : '') + '">' + icon +
+      '<div class="body"><div class="label">' + esc(it.label) + '</div><div class="meta">' + meta + '</div>' + err +
+      '</div>' + show + '</div>');
+  }
+  list.innerHTML = rows.length ? rows.join('') :
+    '<div class="empty"><b>Nothing yet</b>When Claude changes this file, each step shows up here, ' +
+    'with what was added or changed and a button to jump to it.</div>';
+  const done = items.filter((x) => x.ok && x.changes && (x.changes.created || x.changes.edited || x.changes.deleted)).length;
+  $('count').textContent = done ? plural(done, 'change') : '';
+}
+
+let seq = 0;
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('.show');
+  if (!b) return;
+  const it = items.find((x) => x.n === Number(b.dataset.i));
+  if (it) parent.postMessage({ pluginMessage: { type: 'focus', ids: it.changes.focus } }, '*');
+});
+$('pause').onclick = () => { paused = true; renderStatus(); };
+$('resume').onclick = () => { paused = false; renderStatus(); };
+
+function post(path, obj) {
+  return fetch(BASE + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj),
+  }).catch(() => {});
+}
+function remote(msg) { post('/log', { msg }); }
+window.onerror = (msg, src, line) => remote('ui error: ' + msg + ' @' + line);
+window.onunhandledrejection = (e) => remote('ui rejection: ' + (e.reason && e.reason.stack || e.reason));
+
+onmessage = (e) => {
+  const m = e.data.pluginMessage;
+  if (!m) return;
+  if (m.type === 'hello') { fileInfo = m.info; remote('hello ' + JSON.stringify(m.info)); renderStatus(); return; }
+  if (m.type === 'ack') { post('/ack', { id: m.id }); return; }
+  if (m.type === 'log') { remote(m.msg); return; }
+  if (m.type === 'result') {
+    post('/result', m);
+    const label = current && current.id === m.id ? current.label : 'Step';
+    const firstLine = String(m.error || '').split('\n')[0].replace(/^Error:\s*/, '');
+    items.unshift({ n: ++seq, label, ok: m.ok, ms: m.ms, t: Date.now(), changes: m.changes, error: firstLine.slice(0, 200) });
+    if (items.length > 60) items.pop();
+    if (current && current.id === m.id) current = null;
+    renderStatus(); renderList();
+  }
+};
+
+async function loop() {
+  while (true) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    try {
+      const q = new URLSearchParams({ file: fileInfo.name || '', page: fileInfo.page || '', paused: paused ? '1' : '0' });
+      const r = await fetch(BASE + '/next?' + q, { signal: ctl.signal, cache: 'no-store' });
+      if (!online) { online = true; renderStatus(); }
+      if (r.status === 200) {
+        const job = await r.json();
+        current = { id: job.id, label: job.label || 'Running a script', t0: Date.now() };
+        renderStatus(); renderList();
+        parent.postMessage({ pluginMessage: { type: 'job', job } }, '*');
+      } else {
+        await new Promise((res) => setTimeout(res, 250));
+      }
+    } catch (err) {
+      if (online) { online = false; renderStatus(); }
+      await new Promise((res) => setTimeout(res, 1500));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+renderStatus(); renderList();
+loop();
+</script>
